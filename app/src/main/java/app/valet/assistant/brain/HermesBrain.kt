@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import app.valet.assistant.R
 import app.valet.assistant.core.BrainDesc
+import app.valet.assistant.core.FeedItem.StepKind
 import app.valet.assistant.core.HermesRun
 import app.valet.assistant.core.Modes
 import app.valet.assistant.tr
@@ -228,7 +229,7 @@ class HermesBrain(
                     when (obj.str("event")) {
                         "tool.started" -> {
                             val tool = obj.str("tool").orEmpty()
-                            if (tool != "todo_list" && tool != "todo") out.emit(BrainEvent.Step(stepTitle(tool, obj.str("preview")), phone = false))
+                            if (tool != "todo_list" && tool != "todo") out.emit(step(tool, obj.str("preview")))
                         }
                         "message.delta" -> obj.str("delta")?.let { if (it.isNotEmpty()) filter.feed(it) }
                         // Комментарий между шагами: в ответ он не идёт — уходит под «Ход» (Conversation), ответ продолжает новый сегмент.
@@ -349,21 +350,39 @@ class HermesBrain(
         }.getOrElse { e -> out.delete(); BrainEvent.Attachment(name, null, image, tr(R.string.hermes_file_failed) + " (" + (e.message ?: "") + ")") }
     }
 
-    /** Подписи шагов по-русски для частых инструментов Hermes; остальное — как прислал сервер (английская строка-превью). */
-    private fun stepTitle(tool: String, label: String?): String = when {
-        tool.startsWith("web_search") || tool == "x_search" -> tr(R.string.hermes_step_search)
-        tool.startsWith("web_extract") || tool == "web_fetch" || tool.startsWith("browser") -> tr(R.string.hermes_step_read_page)
-        tool == "terminal" || tool == "process" -> tr(R.string.hermes_step_terminal)
-        tool == "execute_code" -> tr(R.string.hermes_step_code)
-        tool == "read_file" || tool == "search_files" || tool == "list_dir" -> tr(R.string.hermes_step_read_file)
-        tool == "write_file" || tool == "patch" || tool == "edit_file" -> tr(R.string.hermes_step_write_file)
-        tool == "memory" || tool == "save_memory" || tool == "session_search" -> tr(R.string.hermes_step_memory)
-        tool == "vision_analyze" -> tr(R.string.hermes_step_vision)
-        tool == "send_message" -> tr(R.string.hermes_step_message)
-        tool == "delegate_task" -> tr(R.string.hermes_step_delegate)
-        tool.startsWith("cron") || tool == "schedule" -> tr(R.string.hermes_step_cron)
-        tool.startsWith("skill") -> tr(R.string.hermes_step_skill)
-        else -> label?.takeIf { it.isNotBlank() } ?: tr(R.string.hermes_step_generic, tool)
+    /**
+     * Шаг инструмента Hermes: класс — по имени ([StepKinds.hermes]), название — по классу, с сутью вызова из превью (сервер присылает
+     * аргументы JSON): запрос поиска, адрес страницы, команда, путь. Незнакомый инструмент — не JSON и не английское имя, а предмет
+     * действия: строковые значения аргументов («Гостиная · свет»); если их нет — «Работает: имя инструмента словами».
+     */
+    private fun step(tool: String, preview: String?): BrainEvent.Step {
+        val kind = StepKinds.hermes(tool)
+        val code = tool == "execute_code" || tool == "code_run"
+        val label = when (kind) {
+            StepKind.SEARCH -> tr(R.string.hermes_step_search)
+            StepKind.PAGE -> tr(R.string.hermes_step_read_page)
+            StepKind.TERMINAL -> if (code) tr(R.string.hermes_step_code) else tr(R.string.hermes_step_terminal)
+            StepKind.FILE -> tr(R.string.hermes_step_read_file)
+            StepKind.EDIT -> tr(R.string.hermes_step_write_file)
+            StepKind.MEMORY -> tr(R.string.hermes_step_memory)
+            StepKind.VISION -> tr(R.string.hermes_step_vision)
+            StepKind.MESSAGE -> tr(R.string.hermes_step_message)
+            StepKind.DELEGATE -> if (tool == "delegate_task") tr(R.string.hermes_step_delegate) else tr(R.string.hermes_step_skill)
+            StepKind.CRON -> tr(R.string.hermes_step_cron)
+            else -> return BrainEvent.Step(StepKinds.values(preview) ?: tr(R.string.hermes_step_generic, StepKinds.toolName(tool)), phone = false)
+        }
+        val detail = when (kind) {
+            StepKind.SEARCH -> StepKinds.arg(preview, "query", "q")
+            StepKind.PAGE -> StepKinds.pages(preview)
+            StepKind.TERMINAL -> if (code) null else StepKinds.arg(preview, "command", "cmd", max = 50)
+            StepKind.FILE -> StepKinds.arg(preview, "path", "file", "pattern", "directory", "dir", max = 48, tail = true)
+            StepKind.EDIT -> StepKinds.arg(preview, "path", "file", max = 48, tail = true)
+            StepKind.MESSAGE -> StepKinds.arg(preview, "to", "chat", "chat_id", "peer", max = 40)
+            StepKind.DELEGATE -> StepKinds.arg(preview, "skill", "name", "task", max = 40)
+            StepKind.CRON -> StepKinds.arg(preview, "text", "prompt", "task", "title")
+            else -> null
+        }
+        return BrainEvent.Step(if (detail == null) label else "$label: $detail", phone = false, kind = kind)
     }
 
     /** Проверка подключения: `GET /v1/models` ключом телефона — отвечает Hermes и за сколько (страница «Hermes», ссылка-приглашение). */

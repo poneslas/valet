@@ -550,7 +550,7 @@ class Conversation(
                 // Команда сообщает, чем занята («Нашлось 45, загружаю снимки»): строка уходит в шаги текущего хода.
                 if (a is FeedItem.Steps) edit { s -> s.copy(feeds = s.feeds + (modeId to s.feeds[modeId].orEmpty().let { feed ->
                     val i = feed.indexOfLast { it is FeedItem.Steps && it.running }
-                    if (i < 0) feed else feed.toMutableList().also { l -> l[i] = (l[i] as FeedItem.Steps).let { it.copy(titles = it.titles + a.titles, now = null) } }
+                    if (i < 0) feed else feed.toMutableList().also { l -> l[i] = a.titles.fold(l[i] as FeedItem.Steps) { s, t -> s.plus(t) }.copy(now = null) }
                 })) }
                 else {
                     // Новый вариант ответа заменяет прежний неотправленный: в разговоре остаётся один черновик.
@@ -652,8 +652,8 @@ class Conversation(
                         is BrainEvent.Step -> {
                             val id = stepsId
                             if (e.soft) status(e.title)
-                            else if (id == null) stepsId = nextId().also { push(modeId, FeedItem.Steps(it, listOf(e.title), running = true)); stepLive(it, true) }
-                            else replace(modeId, id) { (it as FeedItem.Steps).copy(titles = it.titles + e.title, now = null, collapsed = false) }
+                            else if (id == null) stepsId = nextId().also { push(modeId, FeedItem.Steps(it, listOf(e.title), running = true, kinds = listOf(e.kind))); stepLive(it, true) }
+                            else replace(modeId, id) { (it as FeedItem.Steps).plus(e.title, e.kind).copy(now = null, collapsed = false) }
                             answerId = null // следующий текст — новым сообщением после шагов
                         }
                         // Комментарий агента между шагами: ушедший в ответ текст убираем и кладём под «Ход»; следующий текст — новый сегмент.

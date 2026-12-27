@@ -25,6 +25,7 @@ object Ic {
     val flight = R.drawable.ic_flight
     val food = R.drawable.ic_food
     val gear = R.drawable.ic_gear
+    val globe = R.drawable.ic_globe
     val hist = R.drawable.ic_hist
     val image = R.drawable.ic_image
     val info = R.drawable.ic_info

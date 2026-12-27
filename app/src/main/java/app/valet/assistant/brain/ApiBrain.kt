@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import app.valet.assistant.core.BrainDesc
+import app.valet.assistant.core.FeedItem.StepKind
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -99,7 +100,8 @@ class ApiBrain(
             for (call in result.toolCalls) {
                 val web = call.name == SEARCH_FN
                 val query = if (web) runCatching { json.parseToJsonElement(call.arguments).jsonObject["query"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty() else ""
-                emit(BrainEvent.Step(if (web) tr(R.string.brain_step_search, query) else stepTitle(call.name), phone = !web))
+                val title = if (web) tr(R.string.brain_step_search, query) else stepTitle(call.name)
+                emit(BrainEvent.Step(title, phone = !web, kind = if (web) StepKind.SEARCH else StepKinds.phone(call.name)))
                 // Выполняем только те команды, которые в этом ходе были предложены нейросети: текст со страницы или из письма
                 // не должен заставить Ассистента читать почту, а агента Gmail звонить или открывать приложения.
                 val out = if (specs.none { it.name == call.name }) """{"ok":false,"error":"unknown_tool"}""" else tools.call(call.name, call.arguments)

@@ -349,12 +349,26 @@ sealed interface FeedItem {
     data class StepNote(val after: Int, val text: String)
 
     /**
+     * Класс действия шага «Хода» — по нему значок в развёрнутом списке и в живой строке: поиск, страница, команда на сервере,
+     * файл, память… [OTHER] — действие не классифицировано (незнакомый инструмент сервера, строка команды телефона): точка.
+     */
+    @Serializable
+    enum class StepKind { SEARCH, PAGE, TERMINAL, FILE, EDIT, MEMORY, VISION, MESSAGE, DELEGATE, CRON, ALARM, TIMER, DEVICE, PLACE, MEDIA, MAIL, CHAT, APP, CALL, PHOTOS, CAMERA, OTHER }
+
+    /**
      * «Ход» — шаги работы мозга. Пока идёт: живой шаг с точками. С первым словом ответа сворачивается в одну строку
-     * «Ход · N шагов · последний: …», по нажатию раскрывается: шаги и комментарии агента между ними. После конца хода остаётся.
+     * «Ход · N шагов · последний: …», по нажатию раскрывается: шаги со значками своего класса и комментарии агента между ними.
+     * После конца хода остаётся. [kinds] — класс каждого шага, по индексу с [titles]; шаги без класса (записанные раньше) — [StepKind.OTHER].
      */
     @Serializable
     data class Steps(override val id: Long, val titles: List<String>, val running: Boolean, val now: String? = null,
-                     val notes: List<StepNote> = emptyList(), val collapsed: Boolean = false) : FeedItem
+                     val notes: List<StepNote> = emptyList(), val collapsed: Boolean = false, val kinds: List<StepKind> = emptyList()) : FeedItem {
+        /** Шаг в конец; [kinds] выравнивается по [titles]. */
+        fun plus(title: String, kind: StepKind = StepKind.OTHER): Steps =
+            copy(titles = titles + title, kinds = List(titles.size) { kinds.getOrNull(it) ?: StepKind.OTHER } + kind)
+        /** Класс шага [i] или [StepKind.OTHER], если он не записан. */
+        fun kind(i: Int): StepKind = kinds.getOrNull(i) ?: StepKind.OTHER
+    }
 
     /**
      * Строка итога действия на телефоне: заголовок с глаголом («Будильник поставлен · 7:00»), пояснение,

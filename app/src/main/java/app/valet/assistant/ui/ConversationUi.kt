@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
@@ -78,6 +79,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import app.valet.assistant.core.Conversation
 import app.valet.assistant.core.FeedItem
+import app.valet.assistant.core.FeedItem.StepKind
 import app.valet.assistant.core.Mode
 import app.valet.assistant.core.Modes
 import app.valet.assistant.app.SideKey
@@ -431,12 +433,12 @@ private fun ActItem(item: FeedItem.Act, onAct: (FeedItem.Act, Boolean) -> Unit) 
     }
 }
 
-/** Одна запись «Хода» в порядке событий: шаг инструмента или комментарий агента. */
-internal sealed interface StepEntry { data class Tool(val title: String) : StepEntry; data class Note(val text: String) : StepEntry }
+/** Одна запись «Хода» в порядке событий: шаг инструмента (со своим классом — по нему значок) или комментарий агента. */
+internal sealed interface StepEntry { data class Tool(val title: String, val kind: StepKind) : StepEntry; data class Note(val text: String) : StepEntry }
 
 /** Шаги и комментарии по порядку: комментарий встаёт после того числа шагов ([FeedItem.StepNote.after]), каким оно было, когда его написали. */
 internal fun FeedItem.Steps.ordered(): List<StepEntry> = buildList {
-    for (i in titles.indices) { notes.filter { it.after == i }.forEach { add(StepEntry.Note(it.text)) }; add(StepEntry.Tool(titles[i])) }
+    for (i in titles.indices) { notes.filter { it.after == i }.forEach { add(StepEntry.Note(it.text)) }; add(StepEntry.Tool(titles[i], kind(i))) }
     notes.filter { it.after >= titles.size }.forEach { add(StepEntry.Note(it.text)) }
 }
 
@@ -447,40 +449,103 @@ internal fun stepsSummary(entries: List<StepEntry>): String {
         (last?.let { " · " + tr(R.string.steps_last, it.title) } ?: "")
 }
 
+/** Значок класса шага; у [StepKind.OTHER] своего нет — точка ([StepGlyph]). */
+internal fun stepIcon(kind: StepKind): Int? = when (kind) {
+    StepKind.SEARCH -> Ic.lens
+    StepKind.PAGE -> Ic.globe
+    StepKind.TERMINAL -> Ic.srv
+    StepKind.FILE -> Ic.doc
+    StepKind.EDIT -> Ic.edit
+    StepKind.MEMORY -> Ic.hist
+    StepKind.VISION, StepKind.PHOTOS -> Ic.image
+    StepKind.MESSAGE -> Ic.msg
+    StepKind.DELEGATE -> Ic.spark
+    StepKind.CRON -> Ic.cal
+    StepKind.ALARM -> Ic.alarm
+    StepKind.TIMER -> Ic.timer
+    StepKind.DEVICE -> Ic.gear
+    StepKind.PLACE -> Ic.pin
+    StepKind.MEDIA -> Ic.music
+    StepKind.MAIL -> R.drawable.ic_gmail
+    StepKind.CHAT -> Ic.chat
+    StepKind.APP -> Ic.apps
+    StepKind.CALL -> Ic.phone
+    StepKind.CAMERA -> Ic.cam
+    StepKind.OTHER -> null
+}
+
+/** Место значка шага (клетка 16): значок класса, у неклассифицированного — точка; [icon] — свой значок вместо классового. */
+@Composable
+private fun StepGlyph(kind: StepKind, icon: Int? = null) {
+    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+        val ic = icon ?: stepIcon(kind)
+        if (ic != null) Icon(painterResource(ic), null, Modifier.size(16.dp), tint = Ink.soft)
+        else Box(Modifier.size(4.dp).clip(CircleShape).background(Ink.soft))
+    }
+}
+
+/** Три точки после живого текста: бежит волна, пока идёт ход; [frozen] — стоят на месте (сервер затих). */
+@Composable
+private fun Dots(frozen: Boolean) {
+    Row(Modifier.padding(start = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        val wave = if (!frozen) androidx.compose.animation.core.rememberInfiniteTransition(label = "dots").animateFloat(0f, 3f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "dots") else null
+        repeat(3) { i -> Box(Modifier.size(3.5.dp).graphicsLayer { alpha = wave?.value?.let { if (it.toInt() == i) 1f else .3f } ?: .6f }.clip(CircleShape).background(Ink.soft)) }
+    }
+}
+
+/** Живая строка: через сколько секунд показывать счётчик времени и когда замирают точки — сервер не присылает событий. */
+private const val STEP_TICK = 3
+private const val STEP_SILENT = 120
+
 /**
- * «Ход» — как у многошаговых агентов: пока идёт, живой шаг с бегущими точками; с первым словом ответа сворачивается в одну строку
- * «Ход · N шагов · последний: …», по нажатию раскрывается — шаги и комментарии агента между ними. После конца хода остаётся свёрнутым.
- * Рисуется, только пока хозяин жив ([Conversation.State.liveSteps]): осиротевшая бегущая строка не крутится вечно.
+ * «Ход» — как у многошаговых агентов: пока идёт, живая строка — значок, текущий шаг с бегущими точками и счётчиком времени; с первым
+ * словом ответа сворачивается в одну строку «Ход · N шагов · последний: …» — текст у края основного текста, шеврон в конце строки;
+ * по нажатию раскрывается — шаги с отступом и значком своего класса, комментарии агента между ними как разметка. После конца хода
+ * остаётся свёрнутым. Рисуется, только пока хозяин жив ([Conversation.State.liveSteps]): осиротевшая бегущая строка не крутится вечно.
  */
 @Composable
 private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
     if (item.running && !live) return
     val entries = remember(item.titles, item.notes) { item.ordered() }
-    val liveText = if (item.running && !item.collapsed) item.now ?: item.titles.lastOrNull() else null
-    // Спрашили — ответили: шагов нет, строки нет.
+    // Живая строка: служебная («Спрашиваю…») или текущий шаг со значком своего класса.
+    val current = entries.lastOrNull { it is StepEntry.Tool } as? StepEntry.Tool
+    val liveText = if (item.running && !item.collapsed) item.now ?: current?.title else null
+    // Спросили — ответили: шагов нет, строки нет.
     if (entries.isEmpty() && liveText == null) return
     var open by rememberSaveable(item.id) { mutableStateOf(false) }
-    // Спокойная строка без плашки: текст сменяется на месте, как у ответа, отступ тот же.
+    // Сколько идёт текущий шаг: счёт с его начала (строка или номер шага сменились — заново), тикает, только пока строка живая.
+    val since = rememberSaveable(item.id, liveText, item.titles.size) { System.currentTimeMillis() }
+    var now by remember { mutableLongStateOf(since) }
+    if (liveText != null) LaunchedEffect(item.id, liveText, item.titles.size) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val gone = ((now - since) / 1000).toInt().coerceAtLeast(0)
+    // Спокойная строка без плашки: текст сменяется на месте, как у ответа.
     Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (entries.isNotEmpty()) open = !open }
         .padding(start = 16.dp, end = 16.dp)) {
-        Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (entries.isNotEmpty()) Icon(painterResource(Ic.chev), null, Modifier.size(14.dp).graphicsLayer { rotationZ = if (open) 0f else -90f }, tint = Ink.faint)
-            androidx.compose.animation.Crossfade(liveText ?: stepsSummary(entries), animationSpec = tween(220), label = "status") { t ->
-                Text(t, fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (entries.isNotEmpty()) 4.dp else 0.dp))
-            }
-            // Пока ход идёт, после текста бегут три точки: видно, что работа не встала.
-            if (liveText != null) run {
-                val wave by androidx.compose.animation.core.rememberInfiniteTransition(label = "dots").animateFloat(0f, 3f,
-                    androidx.compose.animation.core.infiniteRepeatable(tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "dots")
-                Row(Modifier.padding(start = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    repeat(3) { i -> Box(Modifier.size(3.5.dp).graphicsLayer { alpha = if (wave.toInt() == i) 1f else .3f }.clip(CircleShape).background(Ink.soft)) }
-                }
+        androidx.compose.animation.Crossfade(liveText, animationSpec = tween(220), label = "steps") { t ->
+            if (t != null) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                StepGlyph(current?.kind ?: StepKind.OTHER, icon = if (item.now != null) Ic.spark else null)
+                androidx.compose.animation.Crossfade(t, animationSpec = tween(220), label = "status", modifier = Modifier.weight(1f, fill = false)) { Text(it, fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp)) }
+                // Сколько идёт этот шаг; дольше [STEP_SILENT] без событий — точки стоят, время красным: видно, что ход застрял.
+                if (gone >= STEP_TICK) Text("%d:%02d".format(gone / 60, gone % 60), fontSize = 12.sp, maxLines = 1, softWrap = false, color = if (gone >= STEP_SILENT) Ink.danger else Ink.faint, modifier = Modifier.padding(start = 6.dp))
+                Dots(frozen = gone >= STEP_SILENT)
+            } else Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stepsSummary(entries), fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Icon(painterResource(Ic.chev), null, Modifier.padding(start = 6.dp).size(14.dp).graphicsLayer { rotationZ = if (open) 0f else -90f }, tint = Ink.faint)
             }
         }
-        if (open && entries.isNotEmpty()) Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        // Развёрнутое: шаги с отступом под текст живой строки, у каждого значок класса (нет класса — точка); комментарии — тем же отступом, как разметка.
+        if (open && entries.isNotEmpty()) Column(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             entries.forEach { e -> when (e) {
-                is StepEntry.Tool -> Text(e.title, fontSize = 13.sp, color = Ink.ink)
-                is StepEntry.Note -> Text(e.text, fontSize = 12.5.sp, color = Ink.soft, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+                // Значок — по середине первой строки, длинный шаг переносится под текстом, не под значком.
+                is StepEntry.Tool -> Row {
+                    Box(Modifier.padding(top = 1.5.dp)) { StepGlyph(e.kind) }
+                    Text(e.title, fontSize = 13.sp, color = Ink.ink, modifier = Modifier.padding(start = 10.dp))
+                }
+                is StepEntry.Note -> Row {
+                    Spacer(Modifier.width(26.dp))
+                    CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 13.sp, color = Ink.soft)) { Markdown(e.text) }
+                }
             } }
         }
     }

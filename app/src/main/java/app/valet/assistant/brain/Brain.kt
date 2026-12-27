@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
+import app.valet.assistant.core.FeedItem.StepKind
 import app.valet.assistant.core.Mode
 
 /**
@@ -54,8 +55,8 @@ data class ToolSpec(val name: String, val description: String, val parametersJso
 sealed interface BrainEvent {
     data class Delta(val text: String) : BrainEvent
     data object MessageEnd : BrainEvent
-    /** [soft] — что происходит прямо сейчас («Готовлю ответ»): видно, пока идёт ход, в список шагов не попадает. */
-    data class Step(val title: String, val phone: Boolean, val soft: Boolean = false) : BrainEvent
+    /** [soft] — что происходит прямо сейчас («Готовлю ответ»): видно, пока идёт ход, в список шагов не попадает. [kind] — класс действия, по нему значок в «Ходе». */
+    data class Step(val title: String, val phone: Boolean, val soft: Boolean = false, val kind: StepKind = StepKind.OTHER) : BrainEvent
     /**
      * Конец сегмента ответа (Hermes, `message.interim`): агент написал комментарий между шагами и пошёл дальше. [text] — комментарий,
      * если он не ушёл раньше текстом ответа ([Delta]); null — ушёл, и показанное надо убрать из ответа. Следующий текст — новый сегмент.
