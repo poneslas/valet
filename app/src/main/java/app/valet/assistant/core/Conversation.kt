@@ -657,7 +657,8 @@ class Conversation(
                             answerId = null // следующий текст — новым сообщением после шагов
                         }
                         // Комментарий агента между шагами: ушедший в ответ текст убираем и кладём под «Ход»; следующий текст — новый сегмент.
-                        is BrainEvent.Interim -> {
+                        // Сказанный сразу ответ (kind=reply) остаётся репликой — следующий текст просто новая реплика.
+                        is BrainEvent.Interim -> if (e.reply) answerId = null else {
                             val said = answerId?.let { id -> (_state.value.saved.feeds[modeId].orEmpty().firstOrNull { it.id == id } as? FeedItem.Ai)?.text } ?: e.text
                             answerId?.let { id -> remove(modeId, id) }
                             answerId = null

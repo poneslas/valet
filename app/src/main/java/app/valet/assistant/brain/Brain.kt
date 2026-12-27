@@ -59,8 +59,9 @@ sealed interface BrainEvent {
     /**
      * Конец сегмента ответа (Hermes, `message.interim`): агент написал комментарий между шагами и пошёл дальше. [text] — комментарий,
      * если он не ушёл раньше текстом ответа ([Delta]); null — ушёл, и показанное надо убрать из ответа. Следующий текст — новый сегмент.
+     * [reply] — сегмент был самостоятельным ответом (агент, который отвечает сразу, — `kind: "reply"`): показанное остаётся репликой.
      */
-    data class Interim(val text: String?) : BrainEvent
+    data class Interim(val text: String?, val reply: Boolean = false) : BrainEvent
     /** Новое сообщение для истории режима (ответ ассистента, вызов функции, результат функции). */
     data class History(val msg: ChatMsg) : BrainEvent
     /** [dropAnswer] — уже показанный текст ответа на деле был ошибкой (Hermes присылает ошибки провайдера обычным ответом): убрать его. */
