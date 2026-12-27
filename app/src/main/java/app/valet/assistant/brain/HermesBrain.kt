@@ -231,7 +231,8 @@ class HermesBrain(
                             if (tool != "todo_list" && tool != "todo") out.emit(BrainEvent.Step(stepTitle(tool, obj.str("preview")), phone = false))
                         }
                         "message.delta" -> obj.str("delta")?.let { if (it.isNotEmpty()) filter.feed(it) }
-                        "message.interim" -> if (obj["already_streamed"]?.jsonPrimitive?.contentOrNull != "true") obj.str("text")?.let { filter.feed(it.trimEnd() + "\n\n") }
+                        // Комментарий между шагами: в ответ он не идёт — уходит под «Ход» (Conversation), ответ продолжает новый сегмент.
+                        "message.interim" -> out.emit(BrainEvent.Interim(obj.str("text")?.takeIf { it.isNotBlank() && obj["already_streamed"]?.jsonPrimitive?.contentOrNull != "true" }))
                         "approval.request" -> out.emit(ask(l, obj))
                         "run.completed", "run.failed", "run.cancelled" -> { finish(l, modeId, obj, f, filter, out); return }
                         else -> Unit

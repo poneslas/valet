@@ -56,6 +56,11 @@ sealed interface BrainEvent {
     data object MessageEnd : BrainEvent
     /** [soft] — что происходит прямо сейчас («Готовлю ответ»): видно, пока идёт ход, в список шагов не попадает. */
     data class Step(val title: String, val phone: Boolean, val soft: Boolean = false) : BrainEvent
+    /**
+     * Конец сегмента ответа (Hermes, `message.interim`): агент написал комментарий между шагами и пошёл дальше. [text] — комментарий,
+     * если он не ушёл раньше текстом ответа ([Delta]); null — ушёл, и показанное надо убрать из ответа. Следующий текст — новый сегмент.
+     */
+    data class Interim(val text: String?) : BrainEvent
     /** Новое сообщение для истории режима (ответ ассистента, вызов функции, результат функции). */
     data class History(val msg: ChatMsg) : BrainEvent
     /** [dropAnswer] — уже показанный текст ответа на деле был ошибкой (Hermes присылает ошибки провайдера обычным ответом): убрать его. */

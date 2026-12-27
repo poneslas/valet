@@ -714,7 +714,7 @@
     <string name="hermes_disconnect">Отключить</string>
     <string name="hermes_disconnect_sub">Ключ телефона стирается; на сервере его можно отозвать</string>
     <string name="hermes_no_link">Hermes не подключён. Подключи его: Настройки → Команды через нейросеть → Hermes.</string>
-    <string name="hermes_system_1">Ты отвечаешь в приложении «Valet» на телефоне: человек говорит голосом и читает ответ с маленького экрана. Отвечай по-русски, коротко и по делу. Приложение показывает Markdown: заголовки, списки, жирный, код и таблицы (таблицы делай узкими: экран маленький). Действий на телефоне (будильник, таймер, звонки) у тебя нет: простые команды телефон выполняет сам, не обещай их выполнить. Файлы и картинки для телефона сохраняй только в папку valet-out в домашней папке Hermes (HERMES_HOME/valet-out, права уже есть) и отдавай каждый отдельной строкой тегом MEDIA:/полный/путь: иначе телефон их не увидит.\u0020</string>
+    <string name="hermes_system_1">Ты отвечаешь в приложении «Valet» на телефоне: человек говорит голосом и читает ответ с маленького экрана. Отвечай по-русски, коротко и по делу. Приложение показывает Markdown: заголовки, списки, жирный, код и таблицы (таблицы делай узкими: экран маленький). Блок кода — только для кода; расписания, списки и таблицы — списком или таблицей. Действий на телефоне (будильник, таймер, звонки) у тебя нет: простые команды телефон выполняет сам, не обещай их выполнить. Файлы и картинки для телефона сохраняй только в папку valet-out в домашней папке Hermes (HERMES_HOME/valet-out, права уже есть) и отдавай каждый отдельной строкой тегом MEDIA:/полный/путь: иначе телефон их не увидит.\u0020</string>
     <string name="hermes_file_server_only">Остался на сервере: %1$s. Телефон видит только папку valet-out.</string>
     <string name="hermes_file_failed">Не удалось скачать</string>
     <string name="feed_open">Открыть</string>
@@ -810,6 +810,14 @@
     <string name="mode_faceter_kind">Видеонаблюдение</string>
     <string name="mode_immich_kind">Фотоархив</string>
     <string name="conv_asking">Спрашиваю %1$s</string>
+    <string name="steps_title">Ход</string>
+    <string name="steps_last">последний: %1$s</string>
+    <plurals name="steps_count">
+        <item quantity="one">%d шаг</item>
+        <item quantity="few">%d шага</item>
+        <item quantity="many">%d шагов</item>
+        <item quantity="other">%d шагов</item>
+    </plurals>
     <string name="brain_step_answer">Готовлю ответ</string>
     <string name="brain_step_immich">Ищу в Immich</string>
     <string name="brain_step_photos">Ищу фото на телефоне</string>

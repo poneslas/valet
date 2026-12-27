@@ -631,13 +631,12 @@ class Conversation(
             fun status(text: String) {
                 val id = stepsId
                 if (id == null) stepsId = nextId().also { push(modeId, FeedItem.Steps(it, emptyList(), running = true, now = text)); stepLive(it, true) }
-                else replace(modeId, id) { (it as FeedItem.Steps).copy(now = text) }
+                else replace(modeId, id) { (it as FeedItem.Steps).copy(now = text, collapsed = false) }
             }
-            // Пошли слова ответа: строка хода уходит целиком. Оставшись с названием последнего шага («Ищу …») и бегущими точками
-            // под пишущимся ответом, она выглядит зависшим поиском.
+            // Пошли слова ответа: «Ход» сворачивается в одну строку и не мешает читать; шаги остаются доступны по нажатию.
             fun statusOff() {
                 val id = stepsId ?: return
-                remove(modeId, id); stepLive(id, false); stepsId = null
+                replace(modeId, id) { (it as FeedItem.Steps).copy(now = null, collapsed = true) }
             }
             status(tr(R.string.conv_asking, who))
             try {
@@ -654,8 +653,15 @@ class Conversation(
                             val id = stepsId
                             if (e.soft) status(e.title)
                             else if (id == null) stepsId = nextId().also { push(modeId, FeedItem.Steps(it, listOf(e.title), running = true)); stepLive(it, true) }
-                            else replace(modeId, id) { (it as FeedItem.Steps).copy(titles = it.titles + e.title, now = null) }
+                            else replace(modeId, id) { (it as FeedItem.Steps).copy(titles = it.titles + e.title, now = null, collapsed = false) }
                             answerId = null // следующий текст — новым сообщением после шагов
+                        }
+                        // Комментарий агента между шагами: ушедший в ответ текст убираем и кладём под «Ход»; следующий текст — новый сегмент.
+                        is BrainEvent.Interim -> {
+                            val said = answerId?.let { id -> (_state.value.saved.feeds[modeId].orEmpty().firstOrNull { it.id == id } as? FeedItem.Ai)?.text } ?: e.text
+                            answerId?.let { id -> remove(modeId, id) }
+                            answerId = null
+                            if (!said.isNullOrBlank()) stepsId?.let { sid -> replace(modeId, sid) { (it as FeedItem.Steps).let { s -> s.copy(notes = s.notes + FeedItem.StepNote(s.titles.size, said.trim()), now = null) } } }
                         }
                         is BrainEvent.History -> if (keep) appendHistory(modeId, e.msg)
                         // Hermes просит подтвердить команду на сервере: карточка с его вариантами; ответ уходит на сервер, ход ждёт.
@@ -705,12 +711,16 @@ class Conversation(
                 askId?.let { id -> asks.remove(id); remove(modeId, id) }
                 val sid = stepsId
                 statusOff()
-                // Ход закончен: строки статуса уходят все, не только своя, — дописанная командой или восстановленная после перезапуска
-                // не крутится вечно. Чужие живые (отправка письма в этом же режиме) не трогаем.
+                // Ход закончен: свой «Ход» остаётся свёрнутым и больше не живой. Бегущие строки без хозяина (дописанная командой,
+                // восстановленная после перезапуска) закрываем тоже; чужие живые (отправка письма в этом же режиме) не трогаем.
                 val others = _state.value.liveSteps - setOfNotNull(sid)
-                edit { s -> s.without(modeId) { it is FeedItem.Steps && it.running && it.id !in others } }
-                edit { st -> st.copy(feeds = st.feeds + (modeId to st.feeds[modeId].orEmpty().map { if (it is FeedItem.Ai && !it.done) it.copy(done = true, text = it.text.trimEnd()) else it }),
-                    hermesRuns = if (ended) st.hermesRuns - modeId else st.hermesRuns) }
+                edit { st -> st.copy(feeds = st.feeds + (modeId to st.feeds[modeId].orEmpty().map {
+                    when {
+                        it is FeedItem.Ai && !it.done -> it.copy(done = true, text = it.text.trimEnd())
+                        it is FeedItem.Steps && (it.id == sid || (it.running && it.id !in others)) -> it.copy(running = false, now = null, collapsed = true)
+                        else -> it
+                    }
+                }), hermesRuns = if (ended) st.hermesRuns - modeId else st.hermesRuns) }
                 synchronized(afterTurn) { afterTurn.remove(modeId) }?.forEach { push(modeId, it.copy(id = nextId())) }
                 _state.update { it.copy(busyModes = it.busyModes - modeId, liveSteps = if (sid == null) it.liveSteps else it.liveSteps - sid) }
                 // Пришедший ответ — тоже дело в режиме: долгая команда Hermes не уводит его под «Прошлый разговор».

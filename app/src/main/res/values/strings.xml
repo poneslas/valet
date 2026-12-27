@@ -712,7 +712,7 @@
     <string name="hermes_disconnect">Disconnect</string>
     <string name="hermes_disconnect_sub">The phone key is erased; you can revoke it on the server</string>
     <string name="hermes_no_link">Hermes is not connected. Connect it: Settings → AI commands → Hermes.</string>
-    <string name="hermes_system_1">You are replying in the \"Valet\" app on a phone: the person speaks by voice and reads the reply on a small screen. Reply in English, or in the language the person speaks, briefly and to the point. The app renders Markdown: headings, lists, bold, code and tables (keep tables narrow, the screen is small). You have no phone actions (alarm, timer, calls): the phone runs simple commands itself, so do not promise to carry them out. Save files and images for the phone only to the valet-out folder in the Hermes home folder (HERMES_HOME/valet-out, permissions are already set) and return each one on its own line with the tag MEDIA:/full/path, otherwise the phone will not see them.\u0020</string>
+    <string name="hermes_system_1">You are replying in the \"Valet\" app on a phone: the person speaks by voice and reads the reply on a small screen. Reply in English, or in the language the person speaks, briefly and to the point. The app renders Markdown: headings, lists, bold, code and tables (keep tables narrow, the screen is small). Use a code block only for code; schedules, lists and tables go in a list or a table. You have no phone actions (alarm, timer, calls): the phone runs simple commands itself, so do not promise to carry them out. Save files and images for the phone only to the valet-out folder in the Hermes home folder (HERMES_HOME/valet-out, permissions are already set) and return each one on its own line with the tag MEDIA:/full/path, otherwise the phone will not see them.\u0020</string>
     <string name="hermes_file_server_only">Left on the server: %1$s. The phone sees only the valet-out folder.</string>
     <string name="hermes_file_failed">Download failed</string>
     <string name="feed_open">Open</string>
@@ -806,6 +806,12 @@
     <string name="mode_faceter_kind">Video surveillance</string>
     <string name="mode_immich_kind">Photo archive</string>
     <string name="conv_asking">Asking %1$s</string>
+    <string name="steps_title">Steps</string>
+    <string name="steps_last">last: %1$s</string>
+    <plurals name="steps_count">
+        <item quantity="one">%d step</item>
+        <item quantity="other">%d steps</item>
+    </plurals>
     <string name="brain_step_answer">Writing the answer</string>
     <string name="brain_step_immich">Searching Immich</string>
     <string name="brain_step_photos">Searching photos on the phone</string>

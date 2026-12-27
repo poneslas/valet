@@ -15,6 +15,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
@@ -57,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -429,25 +431,57 @@ private fun ActItem(item: FeedItem.Act, onAct: (FeedItem.Act, Boolean) -> Unit) 
     }
 }
 
-/** Строка хода: пока нейросеть работает, здесь название текущего шага и бегущие точки. У законченного хода строки нет.
- *  Рисуется только живая ([Conversation.State.liveSteps]): осиротевшая строка — ход оборван, а флаг остался — не крутится вечно. */
+/** Одна запись «Хода» в порядке событий: шаг инструмента или комментарий агента. */
+internal sealed interface StepEntry { data class Tool(val title: String) : StepEntry; data class Note(val text: String) : StepEntry }
+
+/** Шаги и комментарии по порядку: комментарий встаёт после того числа шагов ([FeedItem.StepNote.after]), каким оно было, когда его написали. */
+internal fun FeedItem.Steps.ordered(): List<StepEntry> = buildList {
+    for (i in titles.indices) { notes.filter { it.after == i }.forEach { add(StepEntry.Note(it.text)) }; add(StepEntry.Tool(titles[i])) }
+    notes.filter { it.after >= titles.size }.forEach { add(StepEntry.Note(it.text)) }
+}
+
+/** Свёрнутый «Ход» одной строкой: сколько было шагов и какой последний. */
+internal fun stepsSummary(entries: List<StepEntry>): String {
+    val last = entries.lastOrNull { it is StepEntry.Tool } as? StepEntry.Tool
+    return tr(R.string.steps_title) + " · " + trp(R.plurals.steps_count, entries.count { it is StepEntry.Tool }) +
+        (last?.let { " · " + tr(R.string.steps_last, it.title) } ?: "")
+}
+
+/**
+ * «Ход» — как у многошаговых агентов: пока идёт, живой шаг с бегущими точками; с первым словом ответа сворачивается в одну строку
+ * «Ход · N шагов · последний: …», по нажатию раскрывается — шаги и комментарии агента между ними. После конца хода остаётся свёрнутым.
+ * Рисуется, только пока хозяин жив ([Conversation.State.liveSteps]): осиротевшая бегущая строка не крутится вечно.
+ */
 @Composable
 private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
-    if (!live || !item.running || (item.titles.isEmpty() && item.now == null)) return
+    if (item.running && !live) return
+    val entries = remember(item.titles, item.notes) { item.ordered() }
+    val liveText = if (item.running && !item.collapsed) item.now ?: item.titles.lastOrNull() else null
+    // Спрашили — ответили: шагов нет, строки нет.
+    if (entries.isEmpty() && liveText == null) return
+    var open by rememberSaveable(item.id) { mutableStateOf(false) }
     // Спокойная строка без плашки: текст сменяется на месте, как у ответа, отступ тот же.
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (entries.isNotEmpty()) open = !open }
+        .padding(start = 16.dp, end = 16.dp)) {
         Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.animation.Crossfade(item.now ?: item.titles.last(), animationSpec = tween(220), label = "status") { t ->
-                Text(t, fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (entries.isNotEmpty()) Icon(painterResource(Ic.chev), null, Modifier.size(14.dp).graphicsLayer { rotationZ = if (open) 0f else -90f }, tint = Ink.faint)
+            androidx.compose.animation.Crossfade(liveText ?: stepsSummary(entries), animationSpec = tween(220), label = "status") { t ->
+                Text(t, fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (entries.isNotEmpty()) 4.dp else 0.dp))
             }
             // Пока ход идёт, после текста бегут три точки: видно, что работа не встала.
-            run {
+            if (liveText != null) run {
                 val wave by androidx.compose.animation.core.rememberInfiniteTransition(label = "dots").animateFloat(0f, 3f,
                     androidx.compose.animation.core.infiniteRepeatable(tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "dots")
                 Row(Modifier.padding(start = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     repeat(3) { i -> Box(Modifier.size(3.5.dp).graphicsLayer { alpha = if (wave.toInt() == i) 1f else .3f }.clip(CircleShape).background(Ink.soft)) }
                 }
             }
+        }
+        if (open && entries.isNotEmpty()) Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            entries.forEach { e -> when (e) {
+                is StepEntry.Tool -> Text(e.title, fontSize = 13.sp, color = Ink.ink)
+                is StepEntry.Note -> Text(e.text, fontSize = 12.5.sp, color = Ink.soft, maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+            } }
         }
     }
 }

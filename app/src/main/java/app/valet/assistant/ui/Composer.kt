@@ -270,7 +270,7 @@ fun LiveLine(live: String?, pill: Boolean = true) {
     if (live == null) return
     val (status, text) = live.split("|", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Text(status, fontSize = 13.sp, color = Color(0xFF0062CC), fontWeight = FontWeight.Medium)
+        Text(status, fontSize = 13.sp, color = Ink.localD, fontWeight = FontWeight.Medium)
         if (text.isNotEmpty()) Text(text, fontSize = 15.sp, color = Ink.ink)
     }
 }

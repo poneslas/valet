@@ -344,9 +344,17 @@ sealed interface FeedItem {
     @Serializable
     data class Ai(override val id: Long, val text: String, val done: Boolean) : FeedItem
 
-    /** Свёрнутая строка шагов работы мозга. */
+    /** Комментарий агента между шагами (Hermes, `message.interim`): [after] — сколько шагов уже было, когда он его написал. */
     @Serializable
-    data class Steps(override val id: Long, val titles: List<String>, val running: Boolean, val now: String? = null) : FeedItem
+    data class StepNote(val after: Int, val text: String)
+
+    /**
+     * «Ход» — шаги работы мозга. Пока идёт: живой шаг с точками. С первым словом ответа сворачивается в одну строку
+     * «Ход · N шагов · последний: …», по нажатию раскрывается: шаги и комментарии агента между ними. После конца хода остаётся.
+     */
+    @Serializable
+    data class Steps(override val id: Long, val titles: List<String>, val running: Boolean, val now: String? = null,
+                     val notes: List<StepNote> = emptyList(), val collapsed: Boolean = false) : FeedItem
 
     /**
      * Строка итога действия на телефоне: заголовок с глаголом («Будильник поставлен · 7:00»), пояснение,
