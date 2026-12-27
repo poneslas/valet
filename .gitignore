@@ -1,0 +1,19 @@
+.DS_Store
+# Claude Code: local settings
+.claude/
+# build
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+out/
+# written by scripts/release.sh
+update.json
+# real paths and names of your server
+server/host/site.env
+# design references, local only
+design-refs/
+__pycache__/
+*.pyc
+.playwright-mcp/
