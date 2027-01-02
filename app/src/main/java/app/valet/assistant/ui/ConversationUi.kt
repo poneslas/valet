@@ -182,8 +182,9 @@ fun Feed(
             if (tail != null) item(key = "agent-" + tail.id) { AgentMark(tail.title, if (tailAbout) tail.hint.ifBlank { tail.placeholder } else null) }
             itemsIndexed(rows, key = { _, it -> it.id }) { i, item ->
               val at = shown.size - 1 - i   // место строки от начала разговора
-              // Стёртые реплики тают, остальные плавно съезжаются: лента не дёргается.
-              Column(Modifier.fillMaxWidth().animateItem(fadeInSpec = null, placementSpec = tween(320), fadeOutSpec = tween(220))) {
+              // Стёртые реплики тают, остальные плавно съезжаются: лента не дёргается. Съезжание — только при удалении: когда строка
+              // растёт или появляется новая (конец списка закреплён), анимация placements отстаёт на кадр и строка выше наезжает на неё.
+              Column(Modifier.fillMaxWidth().animateItem(fadeInSpec = null, placementSpec = if (dropping) tween(320) else null, fadeOutSpec = tween(220))) {
                Column(Modifier.fillMaxWidth().alpha(if (at < oldCount) oldAlpha else 1f)) {
                 if (item.id == sep) Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).height(1.dp).background(Ink.line))
