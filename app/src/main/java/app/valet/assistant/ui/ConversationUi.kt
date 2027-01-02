@@ -484,6 +484,12 @@ private fun StepGlyph(kind: StepKind, icon: Int? = null) {
     }
 }
 
+/** Шеврон «Хода» в конце строки заголовка — влево свёрнуто, вниз раскрыто; есть и пока идёт ход. */
+@Composable
+private fun StepChevron(open: Boolean) {
+    Icon(painterResource(Ic.chev), null, Modifier.padding(start = 6.dp).size(14.dp).graphicsLayer { rotationZ = if (open) 0f else -90f }, tint = Ink.faint)
+}
+
 /** Три точки после живого текста: бежит волна, пока идёт ход; [frozen] — стоят на месте (сервер затих). */
 @Composable
 private fun Dots(frozen: Boolean) {
@@ -500,9 +506,10 @@ private const val STEP_SILENT = 120
 
 /**
  * «Ход» — как у многошаговых агентов: пока идёт, живая строка — значок, текущий шаг с бегущими точками и счётчиком времени; с первым
- * словом ответа сворачивается в одну строку «Ход · N шагов · последний: …» — текст у края основного текста, шеврон в конце строки;
- * по нажатию раскрывается — шаги с отступом и значком своего класса, комментарии агента между ними как разметка. После конца хода
- * остаётся свёрнутым. Рисуется, только пока хозяин жив ([Conversation.State.liveSteps]): осиротевшая бегущая строка не крутится вечно.
+ * словом ответа она сменяется строкой «Ход · N шагов · последний: …» — текст у края основного текста. Шеврон в конце строки — всё время,
+ * и пока идёт: по нажатию ряд раскрывается, и шаги с отступом и значком своего класса копятся там вживую (текущий — в заголовке,
+ * под ним — те, что уже были); комментарии агента между ними как разметка. После конца хода остаётся свёрнутым. Рисуется, только пока
+ * хозяин жив ([Conversation.State.liveSteps]): осиротевшая бегущая строка не крутится вечно.
  */
 @Composable
 private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
@@ -529,14 +536,17 @@ private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
                 // Сколько идёт этот шаг; дольше [STEP_SILENT] без событий — точки стоят, время красным: видно, что ход застрял.
                 if (gone >= STEP_TICK) Text("%d:%02d".format(gone / 60, gone % 60), fontSize = 12.sp, maxLines = 1, softWrap = false, color = if (gone >= STEP_SILENT) Ink.danger else Ink.faint, modifier = Modifier.padding(start = 6.dp))
                 Dots(frozen = gone >= STEP_SILENT)
+                if (entries.isNotEmpty()) StepChevron(open)
             } else Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stepsSummary(entries), fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Icon(painterResource(Ic.chev), null, Modifier.padding(start = 6.dp).size(14.dp).graphicsLayer { rotationZ = if (open) 0f else -90f }, tint = Ink.faint)
+                StepChevron(open)
             }
         }
-        // Развёрнутое: шаги с отступом под текст живой строки, у каждого значок класса (нет класса — точка); комментарии — тем же отступом, как разметка.
-        if (open && entries.isNotEmpty()) Column(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            entries.forEach { e -> when (e) {
+        // Развёрнутое: шаги с отступом под текст заголовка, у каждого значок класса (нет класса — точка); комментарии — тем же отступом,
+        // как разметка. Пока текущий шаг стоит в заголовке, под шевроном — те, что уже были; с концом хода он встаёт в список последним.
+        val shown = if (liveText != null && item.now == null && entries.lastOrNull() == current) entries.dropLast(1) else entries
+        if (open && shown.isNotEmpty()) Column(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            shown.forEach { e -> when (e) {
                 // Значок — по середине первой строки, длинный шаг переносится под текстом, не под значком.
                 is StepEntry.Tool -> Row {
                     Box(Modifier.padding(top = 1.5.dp)) { StepGlyph(e.kind) }
