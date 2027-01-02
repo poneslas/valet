@@ -141,11 +141,23 @@ fun Feed(
     val shown = raw.filter { it.id !in inside }
     val list = remember(if (all != null) Unit else state.mode) { LazyListState((count - 1).coerceAtLeast(0)) }
     if (all == null) LaunchedEffect(state.mode) { if (feed.isNotEmpty()) list.scrollToItem(feed.size - 1, 1_000_000) }
+    // Автоскролл ведёт вниз только того, кто и так внизу: человек следит за обновлениями. Ушёл вверх читать — обновления его не трогают;
+    // вернулся к низу — снова ведём. Оценивается после каждой остановки прокрутки (палец, бросок, наш же автоскролл).
+    var follow by remember(list) { mutableStateOf(true) }
+    val slack = with(LocalDensity.current) { 32.dp.roundToPx() }
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo }.collect { info ->
+            if (list.isScrollInProgress) return@collect
+            val last = info.visibleItemsInfo.lastOrNull()
+            follow = last != null && last.index == info.totalItemsCount - 1 && last.offset + last.size <= info.viewportEndOffset + slack
+        }
+    }
     // Раскрытое в списке письмо ленту вниз не утягивает: человек остаётся там, где нажал.
     // Развёрнутый «Ход» растёт с каждым шагом и комментарием — лента идёт вниз, как с текстом ответа.
     val grown = raw.fold(0) { n, it -> n + ((it as? FeedItem.Steps)?.let { s -> s.titles.size + s.notes.size } ?: 0) }
     LaunchedEffect(shown.size + (if (tail != null) 1 else 0), tail?.id, (shown.lastOrNull() as? FeedItem.Ai)?.text?.length ?: briefs[(shown.lastOrNull() as? FeedItem.Mail)?.id]?.text?.length, grown) {
-        if (count > 0) list.animateScrollToItem(count - 1, 1_000_000)
+        // Палец на ленте — не перебиваем: человек сам решает, где быть.
+        if (count > 0 && follow && !list.isScrollInProgress) list.animateScrollToItem(count - 1, 1_000_000)
     }
     val pad = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
     // «Удалить» у прошлого разговора: сначала он тает, потом убирается из ленты, и окно плавно сжимается.
