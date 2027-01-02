@@ -21,8 +21,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
-import androidx.compose.foundation.interaction.DragInteraction
 import app.valet.assistant.R
 import app.valet.assistant.actions.Launch
 import app.valet.assistant.tr
@@ -105,10 +103,15 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
 import java.io.File
 import kotlin.math.abs
 
-/** Лента разговора: промежутки 10, поля 6/14/12, текст 14.5. Прижата к низу. */
+/** Лента разговора: промежутки 10, поля 6/14/12, текст 14.5. Перевёрнута: новая строка снизу, конец — начало списка ([FeedScroller]). */
 @Composable
 fun Feed(
     state: Conversation.State, onAct: (FeedItem.Act, Boolean) -> Unit, onCard: (FeedItem.Card, String) -> Unit, onCancelAttach: (Long) -> Unit = {},
@@ -143,38 +146,25 @@ fun Feed(
     } } }
     val rowMails = raw.filterIsInstance<FeedItem.Mail>().filter { it.id in inside }
     val shown = raw.filter { it.id !in inside }
-    val list = remember(if (all != null) Unit else state.mode) { LazyListState((count - 1).coerceAtLeast(0)) }
-    if (all == null) LaunchedEffect(state.mode) { if (feed.isNotEmpty()) list.scrollToItem(feed.size - 1, 1_000_000) }
-    // Автоскролл ведёт вниз только того, кто и так внизу: человек следит за обновлениями. Три правила, независимо друг от друга:
-    // 1) прокрутка остановилась (палец, бросок, наш автоскролл) — у низу значит следим, выше — читает;
-    // 2) место под лентой изменилось (клавиатура, рост листа) — следящему показываем низ, читающего не трогаем;
-    // 3) содержание изменилось — следящего ведём вниз плавно; своя реплика возвращает к низу даже читающего.
-    var follow by remember(list) { mutableStateOf(true) }
-    var finger by remember(list) { mutableStateOf(false) }   // палец на ленте: жест не перебиваем
-    val slack = with(LocalDensity.current) { 32.dp.roundToPx() }
-    fun atBottom(info: LazyListLayoutInfo): Boolean {
-        val last = info.visibleItemsInfo.lastOrNull()
-        return last != null && last.index == info.totalItemsCount - 1 && last.offset + last.size <= info.viewportEndOffset + slack
-    }
-    LaunchedEffect(list) { list.interactionSource.interactions.collect { i ->
-        when (i) { is DragInteraction.Start -> finger = true; is DragInteraction.Stop, is DragInteraction.Cancel -> finger = false }
-    } }
-    LaunchedEffect(list) {
-        snapshotFlow { list.isScrollInProgress }.filter { !it }.drop(1).collect { follow = atBottom(list.layoutInfo) }
-    }
-    LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo.viewportEndOffset }.drop(1).collect {
-            if (follow && !finger && list.layoutInfo.totalItemsCount > 0) list.scrollToItem(list.layoutInfo.totalItemsCount - 1, 1_000_000)
-        }
-    }
-    // Раскрытое в списке письмо ленту вниз не утягивает: человек остаётся там, где нажал.
-    // Развёрнутый «Ход» растёт с каждым шагом и комментарием — лента идёт вниз, как с текстом ответа.
-    val grown = raw.fold(0) { n, it -> n + ((it as? FeedItem.Steps)?.let { s -> s.titles.size + s.notes.size } ?: 0) }
-    LaunchedEffect(shown.size + (if (tail != null) 1 else 0), tail?.id, (shown.lastOrNull() as? FeedItem.Ai)?.text?.length ?: briefs[(shown.lastOrNull() as? FeedItem.Mail)?.id]?.text?.length, grown) {
-        val mine = shown.lastOrNull() is FeedItem.Me
-        if (mine) follow = true
-        if (count > 0 && (follow || mine) && !finger) list.animateScrollToItem(count - 1, 1_000_000)
-    }
+    // Список перевёрнут: индекс 0 — самая новая строка, конец ленты — начало списка. Слежение за концом и удержание читающего
+    // на месте — [FeedScroller], как в OpenCode Mobile.
+    val list = remember(if (all != null) Unit else state.mode) { LazyListState() }
+    val scope = rememberCoroutineScope()
+    val scroller = remember(list) { FeedScroller(list, scope) }
+    val rows = shown.asReversed()
+    scroller.keys = { rows.map { it.id } }
+    // Новые строки: следящему — прижать к концу запросом к следующей раскладке (мгновенно, жест не перебивает);
+    // пришедший ответ запоминаем — выше экрана он развернётся своим началом, а не хвостом.
+    val seenKeys = remember(list) { HashSet<Long>() }
+    val firstBuild = seenKeys.isEmpty()
+    var arrived = false
+    for (r in rows) if (seenKeys.add(r.id)) { arrived = true; if (r is FeedItem.Ai) scroller.arriving += r.id }
+    if (!firstBuild && (arrived || tail != null) && scroller.following) list.requestScrollToItem(0)
+    // Своя реплика возвращает к концу даже читающего.
+    var sentId by remember(list) { mutableStateOf<Long?>(null) }
+    val newestMe = rows.firstOrNull()?.takeIf { it is FeedItem.Me }?.id
+    if (newestMe != null && newestMe != sentId) { sentId = newestMe; scroller.send() }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.filter { !it }.drop(1).collect { scroller.scrollStopped() } }
     val pad = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
     // «Удалить» у прошлого разговора: сначала он тает, потом убирается из ленты, и окно плавно сжимается.
     var dropping by remember { mutableStateOf(false) }
@@ -185,13 +175,16 @@ fun Feed(
     DisposableEffect(Unit) { onDispose { if (dropping) dropNow() } }
     if (count == 0) return
     CompositionLocalProvider(LocalTextStyle provides BaseText.copy(fontSize = 14.5.sp)) {
-        LazyColumn(modifier, state = list, contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom)) {
+        LazyColumn(modifier.nestedScroll(scroller.nestedScrollConnection).onGloballyPositioned { scroller.onListPositioned() },
+            state = list, reverseLayout = true, contentPadding = pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val oldCount = oldCount - raw.take(oldCount).count { it.id in inside }
             val sep = if (!inSheet && from in 1 until state.feed.size) state.feed[from].id else null
-            itemsIndexed(shown, key = { _, it -> it.id }) { i, item ->
+            if (tail != null) item(key = "agent-" + tail.id) { AgentMark(tail.title, if (tailAbout) tail.hint.ifBlank { tail.placeholder } else null) }
+            itemsIndexed(rows, key = { _, it -> it.id }) { i, item ->
+              val at = shown.size - 1 - i   // место строки от начала разговора
               // Стёртые реплики тают, остальные плавно съезжаются: лента не дёргается.
               Column(Modifier.fillMaxWidth().animateItem(fadeInSpec = null, placementSpec = tween(320), fadeOutSpec = tween(220))) {
-               Column(Modifier.fillMaxWidth().alpha(if (i < oldCount) oldAlpha else 1f)) {
+               Column(Modifier.fillMaxWidth().alpha(if (at < oldCount) oldAlpha else 1f)) {
                 if (item.id == sep) Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).height(1.dp).background(Ink.line))
                     Text(tr(R.string.feed_new_conv), fontSize = 12.sp, color = Ink.faint, modifier = Modifier.padding(horizontal = 10.dp))
@@ -206,8 +199,8 @@ fun Feed(
                     is FeedItem.Card -> CardItem(item, onCard)
                     is FeedItem.Files -> {
                         // Снимки одного ответа листаются вместе: несколько камер подряд, это один просмотр.
-                        val start = shown.subList(0, i).indexOfLast { it is FeedItem.Me } + 1
-                        val end = shown.drop(i).indexOfFirst { it is FeedItem.Me }.let { if (it < 0) shown.size else i + it }
+                        val start = shown.subList(0, at).indexOfLast { it is FeedItem.Me } + 1
+                        val end = shown.drop(at).indexOfFirst { it is FeedItem.Me }.let { if (it < 0) shown.size else at + it }
                         FilesItem(item, shown.subList(start, end).filterIsInstance<FeedItem.Files>())
                     }
                     is FeedItem.MailList -> MailListItem(item, rowMails.filter { it.listId == item.id }.associateBy { it.uid }, briefs, busy, state.settings.name)
@@ -216,10 +209,9 @@ fun Feed(
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp))
                 }
                }
-                if (i == oldCount - 1) OldLine(if (dropping) 0f else 1f) { dropping = true }
+                if (at == oldCount - 1) OldLine(if (dropping) 0f else 1f) { dropping = true }
               }
             }
-            if (tail != null) item(key = "agent-" + tail.id) { AgentMark(tail.title, if (tailAbout) tail.hint.ifBlank { tail.placeholder } else null) }
         }
     }
 }
