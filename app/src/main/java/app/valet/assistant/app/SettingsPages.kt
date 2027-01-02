@@ -26,6 +26,9 @@ import app.valet.assistant.core.linked
 import app.valet.assistant.ui.Item
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import app.valet.assistant.tr
 import app.valet.assistant.App
 import app.valet.assistant.ui.ItemWithSwitch
@@ -626,12 +629,29 @@ fun CallPage(a: MainActivity) {
 fun AboutPage(a: MainActivity) {
     val ver = a.packageManager.getPackageInfo(a.packageName, 0).versionName ?: ""
     val up by Updates.state.collectAsState()
+    val state by App.instance.conversation.state.collectAsState()
+    // Скрытая настройка «Ход ответа»: семь нажатий на версию переключают; после третьего — сколько осталось, после седьмого —
+    // строка под версией. Включённая остаётся строкой «включён»: видно, что она есть, и как её выключить.
+    var taps by remember { mutableStateOf(0) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(taps) { if (taps in 1 until ABOUT_TAPS) { delay(1600); taps = 0; hint = null } }
+    LaunchedEffect(hint) { if (hint != null) { delay(3000); hint = null } }
     LaunchedEffect(Unit) { Updates.checkNow(a) }
     TopBar(tr(R.string.set_about), onBack = a::back)
     FormPage {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             OursIcon(64.dp, 20.dp)
-            Text(ver, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = Ink.ink, modifier = Modifier.padding(top = 10.dp))
+            Text(ver, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = Ink.ink, modifier = Modifier.padding(top = 10.dp).pointerInput(Unit) { detectTapGestures {
+                taps += 1
+                if (taps >= ABOUT_TAPS) {
+                    val on = !state.settings.stepsRow
+                    App.instance.conversation.updateSettings { it.copy(stepsRow = on) }
+                    taps = 0
+                    hint = tr(if (on) R.string.about_steps_on else R.string.about_steps_off)
+                } else if (taps >= 3) hint = tr(R.string.about_steps_taps, ABOUT_TAPS - taps)
+            } })
+            val stepsHint = hint ?: tr(R.string.about_steps_on).takeIf { state.settings.stepsRow }
+            if (stepsHint != null) Text(stepsHint, fontSize = 12.sp, color = Ink.soft, modifier = Modifier.padding(top = 4.dp))
             Text(when (up) {
                 is Updates.State.Checking -> tr(R.string.upd_checking)
                 is Updates.State.UpToDate -> tr(R.string.upd_latest)
@@ -661,3 +681,6 @@ fun AboutPage(a: MainActivity) {
         if (Updates.enabled) PageSection(null) { Item(tr(R.string.upd_check), tr(R.string.upd_check_sub), icon = Ic.dl) { Updates.checkNow(a) } }
     }
 }
+
+/** Сколькими нажатиями на версию включается скрытая настройка «Ход ответа». */
+private const val ABOUT_TAPS = 7

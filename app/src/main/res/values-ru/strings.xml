@@ -200,6 +200,9 @@
     <string name="set_lang">Язык</string>
     <string name="set_lang_system">Как в телефоне</string>
     <string name="set_about">О программе</string>
+    <string name="about_steps_on">Ход ответа · включён</string>
+    <string name="about_steps_off">Ход ответа · выключен</string>
+    <string name="about_steps_taps">Ещё %1$d — «Ход ответа»</string>
     <string name="set_about_version">Версия %1$s</string>
     <string name="set_lock_off">Сначала разблокировать</string>
     <string name="set_lock_safe">Будильник, таймер, фонарик и вопросы</string>

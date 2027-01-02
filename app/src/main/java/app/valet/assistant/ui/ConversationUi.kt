@@ -195,7 +195,7 @@ fun Feed(
                     is FeedItem.Me -> MeItem(item, onCancelAttach)
                     is FeedItem.Ai -> AiItem(item)
                     is FeedItem.Act -> ActItem(item, onAct)
-                    is FeedItem.Steps -> StepsItem(item, live = item.id in state.liveSteps)
+                    is FeedItem.Steps -> StepsItem(item, live = item.id in state.liveSteps, unfold = state.settings.stepsRow)
                     is FeedItem.Card -> CardItem(item, onCard)
                     is FeedItem.Files -> {
                         // Снимки одного ответа листаются вместе: несколько камер подряд, это один просмотр.
@@ -466,7 +466,7 @@ private const val STEP_SILENT = 120
  * хозяин жив ([Conversation.State.liveSteps]): осиротевшая бегущая строка не крутится вечно.
  */
 @Composable
-private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
+private fun StepsItem(item: FeedItem.Steps, live: Boolean, unfold: Boolean) {
     if (item.running && !live) return
     val entries = remember(item.titles, item.notes) { item.ordered() }
     // Живая строка: служебная («Спрашиваю…») или текущий шаг со значком своего класса.
@@ -481,7 +481,8 @@ private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
     if (liveText != null) LaunchedEffect(item.id, liveText, item.titles.size) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     val gone = ((now - since) / 1000).toInt().coerceAtLeast(0)
     // Спокойная строка без плашки: текст сменяется на месте, как у ответа.
-    Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (entries.isNotEmpty()) open = !open }
+    // Шеврон и раскрытие — только с включённым «Ходом ответа»: выключен, строка живёт лишь пока идёт работа, как у автора.
+    Column(Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (unfold && entries.isNotEmpty()) open = !open }
         .padding(start = 16.dp, end = 16.dp)) {
         androidx.compose.animation.Crossfade(liveText, animationSpec = tween(220), label = "steps") { t ->
             if (t != null) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -490,10 +491,10 @@ private fun StepsItem(item: FeedItem.Steps, live: Boolean) {
                 // Сколько идёт этот шаг; дольше [STEP_SILENT] без событий — точки стоят, время красным: видно, что ход застрял.
                 if (gone >= STEP_TICK) Text("%d:%02d".format(gone / 60, gone % 60), fontSize = 12.sp, maxLines = 1, softWrap = false, color = if (gone >= STEP_SILENT) Ink.danger else Ink.faint, modifier = Modifier.padding(start = 6.dp))
                 Dots(frozen = gone >= STEP_SILENT)
-                if (entries.isNotEmpty()) StepChevron(open)
+                if (unfold && entries.isNotEmpty()) StepChevron(open)
             } else Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stepsSummary(entries), fontSize = 13.sp, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                StepChevron(open)
+                if (unfold) StepChevron(open)
             }
         }
         // Развёрнутое: шаги с отступом под текст заголовка, у каждого значок класса (нет класса — точка); комментарии — тем же отступом,

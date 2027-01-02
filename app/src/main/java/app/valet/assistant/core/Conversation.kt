@@ -590,6 +590,8 @@ class Conversation(
                 // Ход закончен: свой «Ход» остаётся свёрнутым и больше не живой. Бегущие строки без хозяина (дописанная командой,
                 // восстановленная после перезапуска) закрываем тоже; чужие живые (отправка письма в этом же режиме) не трогаем.
                 val others = _state.value.liveSteps - setOfNotNull(sid)
+                // «Ход ответа» выключен (скрытая настройка): строка хода уходит с ответом, как всегда.
+                if (!_state.value.settings.stepsRow) edit { s -> s.without(modeId) { it is FeedItem.Steps && it.running && it.id !in others } }
                 edit { st -> st.copy(feeds = st.feeds + (modeId to st.feeds[modeId].orEmpty().map {
                     when {
                         it is FeedItem.Ai && !it.done -> it.copy(done = true, text = it.text.trimEnd())
