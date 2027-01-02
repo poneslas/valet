@@ -19,6 +19,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.interaction.DragInteraction
 import app.valet.assistant.R
 import app.valet.assistant.actions.Launch
 import app.valet.assistant.tr
@@ -141,23 +145,35 @@ fun Feed(
     val shown = raw.filter { it.id !in inside }
     val list = remember(if (all != null) Unit else state.mode) { LazyListState((count - 1).coerceAtLeast(0)) }
     if (all == null) LaunchedEffect(state.mode) { if (feed.isNotEmpty()) list.scrollToItem(feed.size - 1, 1_000_000) }
-    // Автоскролл ведёт вниз только того, кто и так внизу: человек следит за обновлениями. Ушёл вверх читать — обновления его не трогают;
-    // вернулся к низу — снова ведём. Оценивается после каждой остановки прокрутки (палец, бросок, наш же автоскролл).
+    // Автоскролл ведёт вниз только того, кто и так внизу: человек следит за обновлениями. Три правила, независимо друг от друга:
+    // 1) прокрутка остановилась (палец, бросок, наш автоскролл) — у низу значит следим, выше — читает;
+    // 2) место под лентой изменилось (клавиатура, рост листа) — следящему показываем низ, читающего не трогаем;
+    // 3) содержание изменилось — следящего ведём вниз плавно; своя реплика возвращает к низу даже читающего.
     var follow by remember(list) { mutableStateOf(true) }
+    var finger by remember(list) { mutableStateOf(false) }   // палец на ленте: жест не перебиваем
     val slack = with(LocalDensity.current) { 32.dp.roundToPx() }
+    fun atBottom(info: LazyListLayoutInfo): Boolean {
+        val last = info.visibleItemsInfo.lastOrNull()
+        return last != null && last.index == info.totalItemsCount - 1 && last.offset + last.size <= info.viewportEndOffset + slack
+    }
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { i ->
+        when (i) { is DragInteraction.Start -> finger = true; is DragInteraction.Stop, is DragInteraction.Cancel -> finger = false }
+    } }
     LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo }.collect { info ->
-            if (list.isScrollInProgress) return@collect
-            val last = info.visibleItemsInfo.lastOrNull()
-            follow = last != null && last.index == info.totalItemsCount - 1 && last.offset + last.size <= info.viewportEndOffset + slack
+        snapshotFlow { list.isScrollInProgress }.filter { !it }.drop(1).collect { follow = atBottom(list.layoutInfo) }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.viewportEndOffset }.drop(1).collect {
+            if (follow && !finger && list.layoutInfo.totalItemsCount > 0) list.scrollToItem(list.layoutInfo.totalItemsCount - 1, 1_000_000)
         }
     }
     // Раскрытое в списке письмо ленту вниз не утягивает: человек остаётся там, где нажал.
     // Развёрнутый «Ход» растёт с каждым шагом и комментарием — лента идёт вниз, как с текстом ответа.
     val grown = raw.fold(0) { n, it -> n + ((it as? FeedItem.Steps)?.let { s -> s.titles.size + s.notes.size } ?: 0) }
     LaunchedEffect(shown.size + (if (tail != null) 1 else 0), tail?.id, (shown.lastOrNull() as? FeedItem.Ai)?.text?.length ?: briefs[(shown.lastOrNull() as? FeedItem.Mail)?.id]?.text?.length, grown) {
-        // Палец на ленте — не перебиваем: человек сам решает, где быть.
-        if (count > 0 && follow && !list.isScrollInProgress) list.animateScrollToItem(count - 1, 1_000_000)
+        val mine = shown.lastOrNull() is FeedItem.Me
+        if (mine) follow = true
+        if (count > 0 && (follow || mine) && !finger) list.animateScrollToItem(count - 1, 1_000_000)
     }
     val pad = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
     // «Удалить» у прошлого разговора: сначала он тает, потом убирается из ленты, и окно плавно сжимается.
