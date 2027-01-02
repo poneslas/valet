@@ -99,7 +99,7 @@ class ApiBrain(
             for (call in result.toolCalls) {
                 val web = call.name == SEARCH_FN
                 val query = if (web) runCatching { json.parseToJsonElement(call.arguments).jsonObject["query"]?.jsonPrimitive?.contentOrNull }.getOrNull().orEmpty() else ""
-                emit(BrainEvent.Step(if (web) tr(R.string.brain_step_search, query) else stepTitle(call.name), phone = !web))
+                emit(BrainEvent.Step(if (web) tr(R.string.brain_step_search, query) else phoneStepTitle(call.name), phone = !web))
                 // Выполняем только те команды, которые в этом ходе были предложены нейросети: текст со страницы или из письма
                 // не должен заставить Ассистента читать почту, а агента Gmail звонить или открывать приложения.
                 val out = if (specs.none { it.name == call.name }) """{"ok":false,"error":"unknown_tool"}""" else tools.call(call.name, call.arguments)
@@ -111,20 +111,6 @@ class ApiBrain(
         emit(BrainEvent.MessageEnd)
     }.flowOn(Dispatchers.IO)
 
-    private fun stepTitle(name: String) = when (name) {
-        "alarm_set" -> tr(R.string.brain_step_alarm_set); "alarm_dismiss" -> tr(R.string.brain_step_alarm_off); "alarm_next" -> tr(R.string.brain_step_alarm_next)
-        "timer_set" -> tr(R.string.brain_step_timer_set); "timer_stop" -> tr(R.string.brain_step_timer_off); "calendar_delete" -> tr(R.string.brain_step_cal_del); "calendar_query" -> tr(R.string.brain_step_cal_query); "calendar_add" -> tr(R.string.brain_step_cal_add)
-        "torch_set" -> tr(R.string.reg_torch); "ringer_set" -> tr(R.string.reg_volume); "dnd_set" -> tr(R.string.phone_screen_dnd); "music_play" -> tr(R.string.brain_step_media)
-        "location_get" -> tr(R.string.brain_step_location)
-        "web_read" -> tr(R.string.brain_step_web_read); "web_pictures" -> tr(R.string.brain_step_web_pics); "youtube_search" -> tr(R.string.brain_step_yt); "mail_search" -> tr(R.string.brain_step_mail); "chat_open" -> tr(R.string.brain_step_chat)
-        "app_open" -> tr(R.string.brain_step_app_open); "app_list" -> tr(R.string.brain_step_app_list); "settings_open" -> tr(R.string.brain_step_settings_open)
-        "call_dial" -> tr(R.string.brain_step_call); "message_draft" -> tr(R.string.brain_step_message)
-        "photos_cloud_search" -> tr(R.string.brain_step_immich); "photos_search" -> tr(R.string.brain_step_photos)
-        "gmail_search" -> tr(R.string.brain_step_gmail_search); "gmail_read" -> tr(R.string.brain_step_gmail_read); "gmail_draft" -> tr(R.string.brain_step_gmail_draft)
-        "cam_list" -> tr(R.string.brain_step_cam_list); "cam_view", "cam_snapshot" -> tr(R.string.brain_step_cam_view); "cam_clip" -> tr(R.string.brain_step_cam_clip)
-        "cam_events" -> tr(R.string.brain_step_cam_events); "cam_balance" -> tr(R.string.brain_step_cam_balance); "cam_move" -> tr(R.string.brain_step_cam_move)
-        else -> tr(R.string.brain_step_generic)
-    }
 
     private fun systemPrompt(turn: Turn): String {
         turn.system?.let { return it }
@@ -355,3 +341,19 @@ internal fun gigaMsgJson(m: ChatMsg, history: List<ChatMsg>): JsonObject = build
 
 /** Поиск в интернете делает телефон (actions/Web.kt): в шаге показываем сам запрос. */
 private const val SEARCH_FN = "web_search"
+
+/** Название шага команды телефона по её функции — живая строка хода: «Ставлю будильник», «Открываю маршрут». Общее для ApiBrain и HermesBrain (инструменты телефона). */
+internal fun phoneStepTitle(name: String) = when (name) {
+    "alarm_set" -> tr(R.string.brain_step_alarm_set); "alarm_dismiss" -> tr(R.string.brain_step_alarm_off); "alarm_next" -> tr(R.string.brain_step_alarm_next)
+    "timer_set" -> tr(R.string.brain_step_timer_set); "timer_stop" -> tr(R.string.brain_step_timer_off); "calendar_delete" -> tr(R.string.brain_step_cal_del); "calendar_query" -> tr(R.string.brain_step_cal_query); "calendar_add" -> tr(R.string.brain_step_cal_add)
+    "torch_set" -> tr(R.string.reg_torch); "ringer_set" -> tr(R.string.reg_volume); "dnd_set" -> tr(R.string.phone_screen_dnd); "music_play" -> tr(R.string.brain_step_media)
+    "location_get" -> tr(R.string.brain_step_location)
+    "web_read" -> tr(R.string.brain_step_web_read); "web_pictures" -> tr(R.string.brain_step_web_pics); "youtube_search" -> tr(R.string.brain_step_yt); "mail_search" -> tr(R.string.brain_step_mail); "chat_open" -> tr(R.string.brain_step_chat)
+    "app_open" -> tr(R.string.brain_step_app_open); "app_list" -> tr(R.string.brain_step_app_list); "settings_open" -> tr(R.string.brain_step_settings_open)
+    "call_dial" -> tr(R.string.brain_step_call); "message_draft" -> tr(R.string.brain_step_message)
+    "photos_cloud_search" -> tr(R.string.brain_step_immich); "photos_search" -> tr(R.string.brain_step_photos)
+    "gmail_search" -> tr(R.string.brain_step_gmail_search); "gmail_read" -> tr(R.string.brain_step_gmail_read); "gmail_draft" -> tr(R.string.brain_step_gmail_draft)
+    "cam_list" -> tr(R.string.brain_step_cam_list); "cam_view", "cam_snapshot" -> tr(R.string.brain_step_cam_view); "cam_clip" -> tr(R.string.brain_step_cam_clip)
+    "cam_events" -> tr(R.string.brain_step_cam_events); "cam_balance" -> tr(R.string.brain_step_cam_balance); "cam_move" -> tr(R.string.brain_step_cam_move)
+    else -> tr(R.string.brain_step_generic)
+}

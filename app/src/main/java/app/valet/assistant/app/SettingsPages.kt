@@ -460,7 +460,7 @@ class HermesCtl {
 
 /**
  * Hermes: подключение к своему серверу через ссылку-приглашение или адрес и ключ телефона;
- * подключён — адрес, ключ, «Умеет», режимы на нём, «Отключить». Честно: действий телефона у Hermes нет (9.0).
+ * подключён — адрес, ключ, «Умеет», режимы на нём, «Отключить». Честно: команды телефона — только серверу, который их принимает.
  */
 @Composable
 fun HermesPage(a: MainActivity) {
@@ -525,7 +525,9 @@ fun HermesPage(a: MainActivity) {
                 CapItem(Ic.lens, tr(R.string.hermes_will_search), tr(R.string.hermes_will_search_sub), true)
                 CapItem(Ic.srv, tr(R.string.hermes_will_server), tr(R.string.hermes_will_server_sub), true)
                 CapItem(Ic.cam, tr(R.string.cap_photo), tr(R.string.cap_photo_hermes), true)
-                CapItem(Ic.shield, tr(R.string.set_cap_tools), tr(R.string.hermes_will_phone), false)
+                // Инструменты телефона — только серверу, который их принимает (features.run_client_tools в /v1/capabilities, узнаётся при проверке подключения).
+                val phoneTools = remember(ctl.status, link) { HermesBrain.clientTools(link) }
+                CapItem(Ic.shield, tr(R.string.set_cap_tools), tr(if (phoneTools) R.string.hermes_will_phone_yes else R.string.hermes_will_phone), phoneTools)
             }
             PageSection(null) { Item(tr(R.string.hermes_disconnect), tr(R.string.hermes_disconnect_sub), icon = Ic.del) { app.setHermes(null); ctl.status = null } }
         } else Column {

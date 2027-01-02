@@ -68,23 +68,28 @@ class HermesBrain(
     override fun send(turn: Turn, tools: ToolHost): Flow<BrainEvent> = flow {
         val l = link() ?: run { emit(BrainEvent.Error(tr(R.string.hermes_no_link), ErrorKind.NO_BRAIN)); return@flow }
         val user = turn.history.lastOrNull { it.role == "user" } ?: return@flow
+        // Инструменты телефона — серверу, который их принимает; разовая служебная просьба — без команд телефона, как у DeepSeek.
+        val withTools = turn.system == null && clientTools(l)
         val body = buildJsonObject {
             put("model", desc.model)
-            put("instructions", systemPrompt(turn))
+            put("instructions", systemPrompt(turn, withTools))
             put("input", buildJsonArray { add(chatMsgJson(user)) })
             session(turn.mode.id)?.let { put("session_id", it) }
+            if (withTools) put("client_tools", HermesClientTools.wire(tools.specs(turn.mode), dropped(l)))
         }.toString()
         val runId = try {
-            submit(l, turn.mode.id, body)
+            val answer = submit(l, turn.mode.id, body)
+            HermesClientTools.dropped(answer.toString()).let { if (it.isNotEmpty()) dropped(l).addAll(it) }
+            answer.str("run_id") ?: throw HermesError(tr(R.string.hermes_err_http, 200, "no run_id"), ErrorKind.OTHER)
         } catch (e: Exception) { emit(toEvent(l, e)); return@flow }
         emit(BrainEvent.Run(runId, -1))
-        follow(l, turn.mode.id, HermesRun(runId, -1, System.currentTimeMillis()), this)
+        follow(l, turn.mode.id, HermesRun(runId, -1, System.currentTimeMillis()), this, host = if (withTools) tools else null)
     }.flowOn(Dispatchers.IO)
 
     /** Дочитать ход, начатый раньше (приложение закрывали): события с места, где остановились; задачи на сервере уже нет — честная строка. */
-    fun resume(modeId: String, run: HermesRun): Flow<BrainEvent> = flow {
+    fun resume(modeId: String, run: HermesRun, host: ToolHost? = null): Flow<BrainEvent> = flow {
         val l = link() ?: return@flow
-        follow(l, modeId, run, this)
+        follow(l, modeId, run, this, host)
     }.flowOn(Dispatchers.IO)
 
     /** «Дописал вдогонку»: реплика в идущий ход. false — ход уже закончен, нужна новая задача. */
@@ -105,9 +110,10 @@ class HermesBrain(
     }
 
     /** Промпт режима — `instructions`: Hermes кладёт его временным слоем поверх своего, в историю не пишет. */
-    private fun systemPrompt(turn: Turn): String {
+    /** [clientTools] — сервер принимает инструменты телефона: промпт говорит, что ими можно действовать, иначе — что действий на телефоне нет. */
+    private fun systemPrompt(turn: Turn, clientTools: Boolean = false): String {
         val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", app.valet.assistant.appLocale).format(Date())
-        val base = tr(R.string.hermes_system_1) + App.instance.conversation.state.value.settings.persona() + tr(R.string.brain_system_now, now)
+        val base = tr(R.string.hermes_system_1, tr(if (clientTools) R.string.hermes_system_phone_tools else R.string.hermes_system_phone_none)) + App.instance.conversation.state.value.settings.persona() + tr(R.string.brain_system_now, now)
         return when {
             turn.mode.prompt.isBlank() -> base
             turn.mode.id == Modes.MAIN -> tr(R.string.brain_system_rules, base, turn.mode.prompt)
@@ -117,17 +123,6 @@ class HermesBrain(
 
     class HermesError(message: String, val kind: ErrorKind, val code: Int = 0) : Exception(message)
 
-    private fun open(l: HermesLink, path: String, method: String, timeoutMs: Int): HttpURLConnection {
-        val c = URL(l.url.trimEnd('/') + path).openConnection() as HttpURLConnection
-        c.requestMethod = method
-        c.instanceFollowRedirects = false   // ключ телефона не уходит по чужому адресу
-        c.connectTimeout = 15_000
-        c.readTimeout = timeoutMs
-        c.setRequestProperty("Authorization", "Bearer ${l.token}")
-        c.setRequestProperty("Accept", "application/json, text/event-stream")
-        c.setRequestProperty("User-Agent", "Valet")
-        return c
-    }
 
     private fun httpError(l: HermesLink, code: Int, err: String): HermesError = when (code) {
         401, 403 -> HermesError(tr(R.string.hermes_err_auth), ErrorKind.AUTH, code)
@@ -146,8 +141,8 @@ class HermesBrain(
         else -> BrainEvent.Error(e.message ?: tr(R.string.brain_error_head), ErrorKind.OTHER)
     }
 
-    /** `POST /v1/runs` → id задачи. Idempotency-Key: повтор после обрыва не заведёт вторую задачу. */
-    private fun submit(l: HermesLink, modeId: String, body: String): String {
+    /** `POST /v1/runs` → ответ задачи (`run_id`, `client_tools_dropped`…). Idempotency-Key: повтор после обрыва не заведёт вторую задачу. */
+    private fun submit(l: HermesLink, modeId: String, body: String): JsonObject {
         val c = open(l, "/v1/runs", "POST", 30_000)
         c.doOutput = true
         c.setRequestProperty("Content-Type", "application/json")
@@ -158,9 +153,21 @@ class HermesBrain(
             val code = c.responseCode
             if (code != 200 && code != 202) throw httpError(l, code, c.errorStream?.bufferedReader()?.readText().orEmpty())
             val obj = parse(code, c.inputStream.bufferedReader().readText())
-            return obj.str("run_id") ?: throw HermesError(tr(R.string.hermes_err_http, code, "no run_id"), ErrorKind.OTHER)
+            if (obj.str("run_id") == null) throw HermesError(tr(R.string.hermes_err_http, code, "no run_id"), ErrorKind.OTHER)
+            return obj
         } finally { c.disconnect() }
     }
+
+    /** Результат инструмента телефона серверу: `POST /v1/runs/{id}/tool_result`. false — не дошёл или поздно (ход кончился): сервер уже не ждёт. */
+    private fun toolResult(l: HermesLink, runId: String, callId: String, output: String, error: Boolean = false): Boolean = runCatching {
+        val c = open(l, "/v1/runs/$runId/tool_result", "POST", 15_000)
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        try {
+            c.outputStream.use { it.write(buildJsonObject { put("call_id", callId); put("output", output); put("error", error) }.toString().toByteArray()) }
+            c.responseCode == 200
+        } finally { c.disconnect() }
+    }.getOrDefault(false)
 
     /** `GET /v1/runs/{id}` → статус и итог; null — задачи на сервере нет (перезапуск, срок хранения). */
     private fun status(l: HermesLink, runId: String): JsonObject? {
@@ -177,14 +184,15 @@ class HermesBrain(
     private fun parse(code: Int, body: String): JsonObject = runCatching { json.parseToJsonElement(body).jsonObject }
         .getOrElse { throw HermesError(tr(R.string.hermes_err_http, code, body.take(200)), ErrorKind.OTHER) }
 
-    private class Follow(var seq: Int, val text: StringBuilder = StringBuilder(), val media: MutableList<String> = mutableListOf(), var done: Boolean = false)
+    /** [host] — исполнитель команд телефона: есть, когда серверу ушли client_tools этого хода; вызовы tool.request выполняет он. */
+    private class Follow(var seq: Int, val text: StringBuilder = StringBuilder(), val media: MutableList<String> = mutableListOf(), var done: Boolean = false, val host: ToolHost? = null)
 
     /**
      * Читать события задачи с [run].seq, переподключаясь после обрывов, пока ход не завершится. Текст через [MediaFilter]
      * (теги `MEDIA:` → файлы после текста). Конец: `run.completed` — History + MessageEnd, `run.failed` — Error, `run.cancelled` — Error.
      */
-    private suspend fun follow(l: HermesLink, modeId: String, run: HermesRun, out: FlowCollector<BrainEvent>) {
-        val f = Follow(run.seq)
+    private suspend fun follow(l: HermesLink, modeId: String, run: HermesRun, out: FlowCollector<BrainEvent>, host: ToolHost? = null) {
+        val f = Follow(run.seq, host = host)
         val filter = MediaFilter({ t -> f.text.append(t); out.emit(BrainEvent.Delta(t)) }, { f.media += it })
         var attempt = 0
         while (!f.done) {
@@ -233,6 +241,16 @@ class HermesBrain(
                         "message.delta" -> obj.str("delta")?.let { if (it.isNotEmpty()) filter.feed(it) }
                         "message.interim" -> if (obj["already_streamed"]?.jsonPrimitive?.contentOrNull != "true") obj.str("text")?.let { filter.feed(it.trimEnd() + "\n\n") }
                         "approval.request" -> out.emit(ask(l, obj))
+                        // Инструмент телефона: сервер его не выполняет — вызывает телефон (разрешения, «Спрашивать», карточка действия — как
+                        // с DeepSeek), результат уходит серверу, и его ход продолжается с ним. Хоста нет (ход дочитан после перезапуска) — честная ошибка.
+                        "tool.request" -> {
+                            val host = f.host
+                            val output = if (host == null) tr(R.string.hermes_tool_no_phone) else {
+                                out.emit(BrainEvent.Step(phoneStepTitle(obj.str("tool").orEmpty()), phone = true))
+                                host.call(obj.str("tool").orEmpty(), obj.str("arguments") ?: "{}")
+                            }
+                            toolResult(l, runId, obj.str("tool_call_id").orEmpty(), output, error = host == null)
+                        }
                         "run.completed", "run.failed", "run.cancelled" -> { finish(l, modeId, obj, f, filter, out); return }
                         else -> Unit
                     }
@@ -376,6 +394,7 @@ class HermesBrain(
                 ok = code == 200 && c.inputStream.bufferedReader().readText().contains("hermes-agent")
             } finally { c.disconnect() }
             val ms = System.currentTimeMillis() - t0
+            if (ok) clientTools[host(l.url)] = probe(l)
             when {
                 ok -> CheckResult(true, tr(R.string.brain_check_ok, "%.1f".format(ms / 1000.0).replace('.', ',')))
                 code == 401 || code == 403 -> CheckResult(false, tr(R.string.hermes_check_auth))
@@ -387,11 +406,37 @@ class HermesBrain(
         }
     }
 
+
     companion object {
         /** Отладочная сборка может ходить по http на эмуляторный хост (10.0.2.2 → SSH-туннель на Mac); выпускная — только https. */
         var debuggable = false
 
         fun host(url: String) = url.removePrefix("https://").removePrefix("http://").trimEnd('/')
+
+        /** Что умеет сервер — по хосту, на памяти процесса: принимает ли инструменты телефона и какие имена уже не принял (тёзки своих). */
+        private val clientTools = HashMap<String, Boolean>()
+        private val dropped = HashMap<String, MutableSet<String>>()
+
+        fun clientTools(l: HermesLink): Boolean = clientTools[host(l.url)] ?: probe(l).also { clientTools[host(l.url)] = it }
+        fun dropped(l: HermesLink): MutableSet<String> = dropped.getOrPut(host(l.url)) { HashSet() }
+
+        /** `GET /v1/capabilities` → `features.run_client_tools` (HermesClientTools.supported); нет маршрута, обрыв — false, как у Hermes без расширения. */
+    private fun open(l: HermesLink, path: String, method: String, timeoutMs: Int): HttpURLConnection {
+        val c = URL(l.url.trimEnd('/') + path).openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.instanceFollowRedirects = false   // ключ телефона не уходит по чужому адресу
+        c.connectTimeout = 15_000
+        c.readTimeout = timeoutMs
+        c.setRequestProperty("Authorization", "Bearer ${l.token}")
+        c.setRequestProperty("Accept", "application/json, text/event-stream")
+        c.setRequestProperty("User-Agent", "Valet")
+        return c
+    }
+
+        fun probe(l: HermesLink): Boolean = runCatching {
+            val c = open(l, "/v1/capabilities", "GET", 15_000)
+            try { HermesClientTools.supported(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
+        }.getOrDefault(false)
 
         /**
          * Ссылка-приглашение — какой бы страница её ни выдала: `…://connect?url=https://…&token=…` (схема у страницы своя: у комплекта

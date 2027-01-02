@@ -532,7 +532,7 @@ class Conversation(
             val mode = _state.value.modes.firstOrNull { it.id == modeId } ?: continue
             // Строка хода, восстановленная после перезапуска, уходит: новый ход заводит свою, иначе в ленте крутятся две.
             edit { s -> s.without(modeId) { it is FeedItem.Steps && it.running } }
-            run(mode, "", h.resume(modeId, run))
+            run(mode, "", h.resume(modeId, run, toolHost(mode.id, "", locked)))
         }
     }
 

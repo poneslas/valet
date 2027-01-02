@@ -241,6 +241,10 @@
     <string name="hermes_will_server">Commands on the server</string>
     <string name="hermes_will_server_sub">Risky ones only after \"Yes\"</string>
     <string name="hermes_will_phone">Not yet: the phone itself sets alarms and timers</string>
+    <string name="hermes_will_phone_yes">Route, music, alarm, timer</string>
+    <string name="hermes_system_phone_none">You have no phone actions (alarm, timer, calls): the phone runs simple commands itself, do not promise to carry them out.</string>
+    <string name="hermes_system_phone_tools">Actions on the phone — route, music, alarm, timer, calls, photos — are your tools: when a request has a fitting one, call it instead of explaining how to do it by hand. The person already sees the result on the phone as an action line, do not retell it in detail. If the phone did not answer, say so.</string>
+    <string name="hermes_tool_no_phone">Error: the phone is not connected, the command was not run.</string>
     <string name="hermes_pair_h">How to connect</string>
     <string name="hermes_own_hermes">Connect your own Hermes</string>
     <string name="hermes_own_hermes_sub">Three steps: server, install.sh, invite</string>
@@ -712,7 +716,7 @@
     <string name="hermes_disconnect">Disconnect</string>
     <string name="hermes_disconnect_sub">The phone key is erased; you can revoke it on the server</string>
     <string name="hermes_no_link">Hermes is not connected. Connect it: Settings → AI commands → Hermes.</string>
-    <string name="hermes_system_1">You are replying in the \"Valet\" app on a phone: the person speaks by voice and reads the reply on a small screen. Reply in English, or in the language the person speaks, briefly and to the point. The app renders Markdown: headings, lists, bold, code and tables (keep tables narrow, the screen is small). You have no phone actions (alarm, timer, calls): the phone runs simple commands itself, so do not promise to carry them out. Save files and images for the phone only to the valet-out folder in the Hermes home folder (HERMES_HOME/valet-out, permissions are already set) and return each one on its own line with the tag MEDIA:/full/path, otherwise the phone will not see them.\u0020</string>
+    <string name="hermes_system_1">You are replying in the \"Valet\" app on a phone: the person speaks by voice and reads the reply on a small screen. Reply in English, or in the language the person speaks, briefly and to the point. The app renders Markdown: headings, lists, bold, code and tables (keep tables narrow, the screen is small). %1$s Save files and images for the phone only to the valet-out folder in the Hermes home folder (HERMES_HOME/valet-out, permissions are already set) and return each one on its own line with the tag MEDIA:/full/path, otherwise the phone will not see them.\u0020</string>
     <string name="hermes_file_server_only">Left on the server: %1$s. The phone sees only the valet-out folder.</string>
     <string name="hermes_file_failed">Download failed</string>
     <string name="feed_open">Open</string>
