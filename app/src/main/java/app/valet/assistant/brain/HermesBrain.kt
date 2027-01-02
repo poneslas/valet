@@ -234,7 +234,13 @@ class HermesBrain(
                         "message.delta" -> obj.str("delta")?.let { if (it.isNotEmpty()) filter.feed(it) }
                         // Комментарий между шагами: в ответ он не идёт — уходит под «Ход» (Conversation), ответ продолжает новый сегмент.
                         // kind=reply — сказанный сразу ответ: он остаётся репликой, следующий текст — новая.
-                        "message.interim" -> out.emit(BrainEvent.Interim(obj.str("text")?.takeIf { it.isNotBlank() && obj["already_streamed"]?.jsonPrimitive?.contentOrNull != "true" }, reply = obj.str("kind") == "reply"))
+                        "message.interim" -> {
+                            val text = obj.str("text")
+                            val shown = obj["already_streamed"]?.jsonPrimitive?.contentOrNull == "true"
+                            // «Ход ответа» включён — комментарий агента уходит под строку хода; выключен — остаётся в ответе, как всегда.
+                            if (App.instance.conversation.state.value.settings.stepsRow) out.emit(BrainEvent.Interim(text?.takeIf { it.isNotBlank() && !shown }, reply = obj.str("kind") == "reply"))
+                            else if (!shown) text?.let { filter.feed(it.trimEnd() + "\n\n") }
+                        }
                         "approval.request" -> out.emit(ask(l, obj))
                         "run.completed", "run.failed", "run.cancelled" -> { finish(l, modeId, obj, f, filter, out); return }
                         else -> Unit
