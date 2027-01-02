@@ -157,13 +157,12 @@ fun Feed(
     // пришедший ответ запоминаем — выше экрана он развернётся своим началом, а не хвостом.
     val seenKeys = remember(list) { HashSet<Long>() }
     val firstBuild = seenKeys.isEmpty()
-    var arrived = false
-    for (r in rows) if (seenKeys.add(r.id)) { arrived = true; if (r is FeedItem.Ai) scroller.arriving += r.id }
-    if (!firstBuild && (arrived || tail != null) && scroller.following) list.requestScrollToItem(0)
-    // Своя реплика возвращает к концу даже читающего.
-    var sentId by remember(list) { mutableStateOf<Long?>(null) }
-    val newestMe = rows.firstOrNull()?.takeIf { it is FeedItem.Me }?.id
-    if (newestMe != null && newestMe != sentId) { sentId = newestMe; scroller.send() }
+    val fresh = ArrayList<FeedItem>()
+    for (r in rows) if (seenKeys.add(r.id)) { fresh += r; if (r is FeedItem.Ai) scroller.arriving += r.id }
+    // Своя реплика — среди новых строк (за ней сразу встаёт строка хода, поэтому не «последняя строка»): возвращает к концу даже читающего.
+    val sent = !firstBuild && fresh.any { it is FeedItem.Me }
+    if (!firstBuild && fresh.isNotEmpty() && scroller.following) list.requestScrollToItem(0)
+    if (sent) scroller.send()
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.filter { !it }.drop(1).collect { scroller.scrollStopped() } }
     val pad = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
     // «Удалить» у прошлого разговора: сначала он тает, потом убирается из ленты, и окно плавно сжимается.
